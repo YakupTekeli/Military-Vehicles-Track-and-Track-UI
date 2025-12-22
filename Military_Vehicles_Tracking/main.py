@@ -7,36 +7,28 @@ from src.video import Video
 from src.tracker import MultiObjectTracker
 from src.plot_utils import plot_bounding_boxes
 
-# -------------------------------------------------
-# CİHAZ VE GLOBAL DURUM
-# -------------------------------------------------
+# Global State
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 os.environ['KMP_DUPLICATE_LIB_OK'] = 'True'
 
-locked_id = None          # kilitlenen hedefin track ID'si
-last_boxes = None         # mouse seçiminde kullanılacak kutular (numpy array)
-flash_state = True        # LOCKED yazısının yanıp sönmesi için
-frame_counter = 0         # blink hızı için sayaç
-white_black_mode = False  # görüntü modu (normal / grayscale)
+locked_id = None
+last_boxes = None
+flash_state = True
+frame_counter = 0
+white_black_mode = False
 
-# Lock-on animasyonu ayarları
-LOCK_ANIM_DURATION = 15      # kaç frame sürecek (kısa, hızlı)
-lock_anim_counter = 0        # 0 ise animasyon yok
-lock_anim_enabled = False    # sadece küçük hedeflerde True olacak
+# Lock-on animation settings
+LOCK_ANIM_DURATION = 15
+lock_anim_counter = 0
+lock_anim_enabled = False
 
-# Frame boyutları (küçük/büyük hedef kararında kullanacağız)
 frame_w = 0
 frame_h = 0
 
 
-# -------------------------------------------------
-# MOUSE İLE HEDEF SEÇME (CLICK-TO-LOCK)
-# -------------------------------------------------
 def on_mouse(event, x, y, flags, param):
     """
-    Sol tık ile tıklamaya en yakın bounding box'ın ID'sini 'kilitler'.
-    last_boxes: [x1, y1, x2, y2, id, cls] formatında numpy array varsayıyoruz.
-    Küçük hedeflerde lock-on animasyonu aktif, büyük hedeflerde pasif.
+    Selects and 'locks' the target ID closest to the click.
     """
     global locked_id, last_boxes, lock_anim_counter, frame_counter, flash_state
     global lock_anim_enabled, frame_w, frame_h
@@ -54,7 +46,8 @@ def on_mouse(event, x, y, flags, param):
     for obj in last_boxes:
         x1, y1, x2, y2, tid, cls = obj[:6]
 
-        # kutu merkezi
+
+        # Box center
         cx = (x1 + x2) / 2.0
         cy = (y1 + y2) / 2.0
 
@@ -71,7 +64,7 @@ def on_mouse(event, x, y, flags, param):
     frame_counter = 0
     flash_state = True
 
-    # Hedef boyutuna göre animasyon kararı
+    # Decide on animation based on target size
     lock_anim_enabled = False
     lock_anim_counter = 0
 
@@ -81,8 +74,8 @@ def on_mouse(event, x, y, flags, param):
         bh = y2 - y1
         area_ratio = (bw * bh) / float(frame_w * frame_h)
 
-        # Küçük hedef eşik değeri:
-        # Eğer hedef ekranın %12'sinden küçükse animasyon aktif olsun
+        # Small target threshold:
+        # If target < 20% of screen, enable animation
         if area_ratio < 0.2:
             lock_anim_enabled = True
             lock_anim_counter = LOCK_ANIM_DURATION
@@ -90,13 +83,8 @@ def on_mouse(event, x, y, flags, param):
     print(f"[INFO] Locked target ID: {locked_id}, lock_anim_enabled={lock_anim_enabled}")
 
 
-# -------------------------------------------------
-# HUD ÇİZİM FONKSİYONLARI
-# -------------------------------------------------
 def draw_center_crosshair(frame, color=(0, 255, 0)):
-    """
-    Kilit yokken ekranın tam ortasında nişangah (center crosshair).
-    """
+    """Draws center crosshair when no lock is active."""
     h, w = frame.shape[:2]
     cx, cy = w // 2, h // 2
 
@@ -112,10 +100,7 @@ def draw_center_crosshair(frame, color=(0, 255, 0)):
 
 def draw_target_cross_and_box(frame, x1, y1, x2, y2, color=(0, 255, 0)):
     """
-    Hedefin merkezinden geçen yatay/dikey çizgiler:
-    - Ekranı boydan boya kaplar
-    - AMA dikdörtgenin içine girmez, kenarlarda kesilir.
-    Kutu köşe köşe (corner brackets) şeklindedir.
+    Draws full-screen crosshair centered on target and corner brackets around it.
     """
     h, w = frame.shape[:2]
 
@@ -160,10 +145,7 @@ def draw_target_cross_and_box(frame, x1, y1, x2, y2, color=(0, 255, 0)):
 
 
 def draw_corner_box(frame, x1, y1, x2, y2, color=(0, 255, 0), thickness=3):
-    """
-    Sadece köşe köşe (corner brackets) kutu çizer.
-    (Lock-on animasyonunda kullanılan dikdörtgen, stil olarak locked kutusuyla aynı.)
-    """
+    """Draws corner brackets only."""
     bw = x2 - x1
     bh = y2 - y1
     bracket_len = int(min(bw, bh) * 0.25)
@@ -187,12 +169,7 @@ def draw_corner_box(frame, x1, y1, x2, y2, color=(0, 255, 0), thickness=3):
 
 def draw_lock_on_animation(frame, x1, y1, x2, y2, color=(0, 255, 0)):
     """
-    Lock-on alındığı anda kısa süreli bir DİKDÖRTGEN zoom animasyonu:
-
-    - Başta hedef kutusundan daha büyük corner-box var.
-    - Her frame'de bu dikdörtgen küçülerek gerçek hedef kutusuna yaklaşır.
-    - Stil olarak locked kutusuyla aynı (köşe köşe, kalın çizgiler).
-    - SADECE küçük hedeflerde aktif (lock_anim_enabled True ise).
+    Short zoom animation when lock is acquired.
     """
     global lock_anim_counter, lock_anim_enabled
 
@@ -238,16 +215,7 @@ def draw_lock_on_animation(frame, x1, y1, x2, y2, color=(0, 255, 0)):
 
 def draw_locked_overlay(frame, boxes):
     """
-    HUD overlay:
-
-    - Kilit yoksa: ortada nişangah + 'SEARCHING' alt ortada.
-    - Kilit varsa:
-        - yalnızca kilitlenen kutu,
-        - kutunun içine girmeyen tam ekran yatay/dikey çizgiler,
-        - lock-on corner-box zoom animasyonu (ilk birkaç frame, sadece küçük hedeflerde),
-        - sağ üstte hedef bilgileri,
-        - alt ortada hızlı yanıp sönen 'LOCKED' yazısı.
-    - Kilitli hedef kaybolursa: 'LOCK LOST' yazısı alt ortada.
+    Draws the HUD overlay (Searching/Locked), target info, and animations.
     """
     global locked_id, flash_state, frame_counter
 
@@ -261,9 +229,7 @@ def draw_locked_overlay(frame, boxes):
                 (20, 55), cv2.FONT_HERSHEY_SIMPLEX,
                 0.45, (0, 255, 0), 1, cv2.LINE_AA)
 
-    # -----------------------------
-    # KİLİT YOKSA: SEARCHING MODU
-    # -----------------------------
+    # If no lock: SEARCHING mode
     if locked_id is None:
         draw_center_crosshair(frame)
 
@@ -278,9 +244,7 @@ def draw_locked_overlay(frame, boxes):
                     1.2, (0, 255, 0), 3, cv2.LINE_AA)
         return
 
-    # -----------------------------
-    # KİLİT VAR, AMA KUTULAR YOKSA: LOCK LOST
-    # -----------------------------
+    # If locked but no boxes: LOCK LOST
     if boxes is None or len(boxes) == 0:
         draw_center_crosshair(frame)
         text = "LOCK LOST"
@@ -293,9 +257,7 @@ def draw_locked_overlay(frame, boxes):
                     1.2, (0, 255, 255), 3, cv2.LINE_AA)
         return
 
-    # -----------------------------
-    # KİLİTLENEN HEDEFİ BUL
-    # -----------------------------
+    # Find locked target
     target = None
     for obj in boxes:
         x1, y1, x2, y2, tid, cls = obj[:6]
@@ -319,19 +281,19 @@ def draw_locked_overlay(frame, boxes):
     x1, y1, x2, y2, tid, cls = target
     x1, y1, x2, y2 = map(int, (x1, y1, x2, y2))
 
-    # Hedef bilgileri
+    # Target Info
     cx = (x1 + x2) // 2
     cy = (y1 + y2) // 2
     bw = x2 - x1
     bh = y2 - y1
 
-    # Kutuyu ve çizgileri çiz
+    # Draw box and lines
     draw_target_cross_and_box(frame, x1, y1, x2, y2)
 
-    # Lock-on corner-box zoom animasyonu (sadece küçük hedeflerde)
+    # Lock-on animation
     draw_lock_on_animation(frame, x1, y1, x2, y2)
 
-    # Sağ üstte hedef bilgileri (HUD)
+    # Top-right HUD info
     hud_x = w - 320
     hud_y = 30
     cv2.putText(frame, f"TGT CENTER: ({cx}, {cy})",
@@ -344,9 +306,7 @@ def draw_locked_overlay(frame, boxes):
                 (hud_x, hud_y + 50), cv2.FONT_HERSHEY_SIMPLEX,
                 0.55, (0, 255, 0), 2, cv2.LINE_AA)
 
-    # --------------------------
-    # 🔥 Daha hızlı yanıp sönen LOCKED yazısı (alt-orta)
-    # --------------------------
+    # Blinking LOCKED text
     frame_counter += 1
     if frame_counter % 8 == 0:   # hızlı blink
         flash_state = not flash_state
@@ -363,16 +323,17 @@ def draw_locked_overlay(frame, boxes):
                     1.2, (0, 255, 0), 3, cv2.LINE_AA)
 
 
-# -------------------------------------------------
-# MAIN
-# -------------------------------------------------
+# Main
 print(f'torch {torch.__version__}')
 print(torch.cuda.get_device_properties(0) if torch.cuda.is_available() else 'CPU')
 
 if __name__ == '__main__':
-    input_video_path = 'test5.mp4'
-    detected_video_path = 'test4.mp4'
-    detector_path = 'person_military_seperate_YOLOv5l.pt'
+    # Get script directory
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+    input_video_path = os.path.join(BASE_DIR, 'test5.mp4')
+    detected_video_path = os.path.join(BASE_DIR, 'test4.mp4')
+    detector_path = os.path.join(BASE_DIR, 'person_military_seperate_YOLOv5l.pt')
 
     video = Video(input_video_path)
     yolov5s_detector = torch.hub.load(
@@ -380,12 +341,12 @@ if __name__ == '__main__':
     ).to(device)
     tracker = MultiObjectTracker(video, detected_video_path, yolov5s_detector)
 
-    # pencere + mouse callback
+    # Window and mouse callback
     cv2.namedWindow("Tracking", cv2.WINDOW_NORMAL)
     cv2.setMouseCallback("Tracking", on_mouse)
 
     for frame, bounding_boxes in tracker:
-        # Çalışılacak frame kopyası
+        # Frame copy
         processed_frame = frame.copy()
         frame_h, frame_w = processed_frame.shape[:2]
 
@@ -394,31 +355,31 @@ if __name__ == '__main__':
             gray = cv2.cvtColor(processed_frame, cv2.COLOR_BGR2GRAY)
             processed_frame = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
-        # YOLO/DeepSORT'tan gelen kutuları numpy array'e çevir
+        # Convert YOLO/DeepSORT boxes to numpy
         if bounding_boxes is None or len(bounding_boxes) == 0:
             boxes_arr = None
         else:
             boxes_arr = np.array(bounding_boxes)
 
-        # mouse seçiminde kullanmak üzere sakla
+        # Cache for mouse selection
         last_boxes = boxes_arr
 
-        # KİLİT YOKSA: tüm DeepSort kutularını çiz
+        # If not locked: Draw all boxes
         if locked_id is None and bounding_boxes is not None and len(bounding_boxes):
             plot_bounding_boxes(processed_frame, bounding_boxes)
 
         # HUD + lock overlay
         draw_locked_overlay(processed_frame, boxes_arr)
 
-        # göster
+        # Show
         cv2.imshow("Tracking", processed_frame)
         key = cv2.waitKey(1) & 0xFF
 
-        # ESC ile çık
+        # Exit on ESC
         if key == 27:
             break
 
-        # UNLOCK (kilidi boz, tekrar SEARCHING moduna dön)
+        # Unlock
         if key == ord('u') or key == ord('U'):
             locked_id = None
             lock_anim_counter = 0
@@ -434,7 +395,7 @@ if __name__ == '__main__':
             white_black_mode = not white_black_mode
             print("[INFO] White/Black mode:", white_black_mode)
 
-        # videoya yaz
+        # Write to video
         tracker.video_writer.write(processed_frame)
 
     tracker.video_writer.release()

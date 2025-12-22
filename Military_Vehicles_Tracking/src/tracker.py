@@ -1,4 +1,5 @@
 import torch
+import os
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -27,14 +28,14 @@ class MultiObjectTracker:
             else:
                 self.deepsort.increment_ages()
 
-            # tracking burada None da olabilir, main.py bunu handle ediyor
+            # tracking can be None here, handled in main.py
             yield frame, tracking
 
     def _detect_image_for_deepsort(self, image):
         """
-        YOLOv5 çıktısını DeepSORT'un istediği formata çevirir.
+        Converts YOLOv5 output to DeepSORT format.
 
-        Çıktılar:
+        Outputs:
         - bbox_xywh: Tensor [N, 4]   (xcenter, ycenter, width, height)  (float32)
         - bbox_conf: Tensor [N]      (confidence)                        (float32)
         - bbox_classes: Tensor [N]   (class id)                          (int64)
@@ -42,22 +43,22 @@ class MultiObjectTracker:
         results = self.detector(image)
         bbox_df = results.pandas().xywh[0]  # DataFrame: xcenter, ycenter, width, height, confidence, class, ...
 
-        # Hiç tespit yoksa
+        # If no detection
         if bbox_df is None or len(bbox_df) == 0:
             return None, None, None
 
-        # Sayısal olması gereken sütunları güvenli şekilde float'a çevir
+        # Safely convert numeric columns to float
         numeric_cols = ['xcenter', 'ycenter', 'width', 'height', 'confidence']
         for col in numeric_cols:
             if col in bbox_df.columns:
                 bbox_df[col] = pd.to_numeric(bbox_df[col], errors='coerce')
 
-        # Bu sütunlarda NaN oluştuysa o satırları at
+        # Drop rows with NaN in critical columns
         bbox_df = bbox_df.dropna(subset=['xcenter', 'ycenter', 'width', 'height', 'confidence'])
         if len(bbox_df) == 0:
             return None, None, None
 
-        # DeepSORT'un beklediği tensörler
+        # Tensors expected by DeepSORT
         bbox_xywh = torch.from_numpy(
             bbox_df[['xcenter', 'ycenter', 'width', 'height']].to_numpy(dtype=np.float32)
         )
@@ -66,7 +67,7 @@ class MultiObjectTracker:
             bbox_df['confidence'].to_numpy(dtype=np.float32)
         )
 
-        # class genelde int, yine de explicitly int64'e çeviriyoruz
+        # class is usually int, but explicitly cast to int64
         bbox_classes = torch.from_numpy(
             bbox_df['class'].to_numpy(dtype=np.int64)
         )
@@ -76,10 +77,17 @@ class MultiObjectTracker:
     @staticmethod
     def _initialize_deepsort():
         cfg = get_config()
-        cfg.merge_from_file('src/deep_sort_pytorch/configs/deep_sort.yaml')
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        config_path = os.path.join(base_dir, 'deep_sort_pytorch', 'configs', 'deep_sort.yaml')
+        cfg.merge_from_file(config_path)
+
+        # REID_CKPT path resolves relative to Military_Vehicles_Tracking root
+        # base_dir is .../src, so parent is .../Military_Vehicles_Tracking
+        project_root = os.path.dirname(base_dir)
+        ckpt_path = os.path.join(project_root, cfg.DEEPSORT.REID_CKPT)
 
         deepsort = DeepSort(
-            cfg.DEEPSORT.REID_CKPT,
+            ckpt_path,
             max_dist=cfg.DEEPSORT.MAX_DIST,
             min_confidence=cfg.DEEPSORT.MIN_CONFIDENCE,
             nms_max_overlap=cfg.DEEPSORT.NMS_MAX_OVERLAP,

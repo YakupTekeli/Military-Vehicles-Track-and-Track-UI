@@ -1,0 +1,61 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+.venv/
+venv/
+ENV/
+env/
+
+# PyCharm
+.idea/
+
+# VS Code
+.vscode/
+
+# Project Specific
+# Large model files
+*.pt
+*.pth
+*.onnx
+
+# Video files
+*.mp4
+*.avi
+*.mkv
+*.mov
+!test_video_result.mp4
+
+# YOLOv5 training runs
+Military_Vehicles_Tracking/YOLOv5_runs/*
+!Military_Vehicles_Tracking/YOLOv5_runs/person_military_seperate_YOLOv5l/
+Military_Vehicles_Tracking/YOLOv5_runs/person_military_seperate_YOLOv5l/*
+!Military_Vehicles_Tracking/YOLOv5_runs/person_military_seperate_YOLOv5l/results.png
+!Military_Vehicles_Tracking/YOLOv5_runs/person_military_seperate_YOLOv5l/confusion_matrix.png
+!Military_Vehicles_Tracking/YOLOv5_runs/person_military_seperate_YOLOv5l/F1_curve.png
+!Military_Vehicles_Tracking/YOLOv5_runs/person_military_seperate_YOLOv5l/PR_curve.png
+runs/
+
+# System
+.DS_Store
+Thumbs.db
